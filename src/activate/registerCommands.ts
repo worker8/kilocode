@@ -19,6 +19,7 @@ import { t } from "../i18n"
 import { getAppUrl } from "@roo-code/types" // kilocode_change
 import { generateTerminalCommand } from "../utils/terminalCommandGenerator" // kilocode_change
 import { AgentManagerProvider } from "../core/kilocode/agent-manager/AgentManagerProvider" // kilocode_change
+import { singleCompletionHandler } from "../utils/single-completion-handler" // kilocode_change poc
 
 /**
  * Helper to get the visible ClineProvider instance or log if not found.
@@ -88,6 +89,17 @@ export const registerCommands = (options: RegisterCommandOptions) => {
 		const command = getCommand(id as CommandId)
 		context.subscriptions.push(vscode.commands.registerCommand(command, callback))
 	}
+
+	// kilocode_change poc start
+	// PoC: Compose UI → RPC → Node.js → LLM → back to Compose
+	// Not in getCommandsMap because CommandId is a strict union type.
+	context.subscriptions.push(
+		vscode.commands.registerCommand("kilo-code.poc.chat", async (text: string) => {
+			const apiConfig = ContextProxy.instance.getProviderSettings()
+			return singleCompletionHandler(apiConfig, text)
+		}),
+	)
+	// kilocode_change poc end
 }
 
 const getCommandsMap = ({ context, outputChannel }: RegisterCommandOptions): Record<CommandId, any> => ({

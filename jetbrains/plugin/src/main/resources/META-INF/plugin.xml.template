@@ -50,6 +50,10 @@ SPDX-License-Identifier: Apache-2.0
                     secondary="true"
                     icon="/icons/kilo-dark.svg"
                     anchor="right" />
+        <toolWindow factoryClass="ai.kilocode.jetbrains.ui.poc.PocToolWindowFactory"
+                    id="KiloCode PoC"
+                    secondary="true"
+                    anchor="right" />
         <notificationGroup
                     id="kilocode"
                     displayType="BALLOON"

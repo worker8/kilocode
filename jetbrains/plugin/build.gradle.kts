@@ -19,6 +19,8 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.10.0"
     id("org.jlleitschuh.gradle.ktlint") version "11.6.1"
     id("io.gitlab.arturbosch.detekt") version "1.23.7"
+    id("org.jetbrains.compose") version "1.7.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
 }
 
 apply("genPlatform.gradle")
@@ -88,6 +90,7 @@ repositories {
 }
 
 dependencies {
+    implementation(compose.desktop.currentOs)
     implementation("com.squareup.okhttp3:okhttp:4.10.0")
     implementation("com.google.code.gson:gson:2.10.1")
     testImplementation("junit:junit:4.13.2")
