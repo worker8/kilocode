@@ -294,3 +294,206 @@ The server supports fetching provider configuration from well-known URLs (for en
 12. **Skills / commands browser** — Quality-of-life improvement.
 13. **LSP / formatter status indicators** — Diagnostic aids.
 14. **Project settings** — Rarely changed; config file editing is acceptable.
+
+---
+
+## UI Polish & Incomplete Implementations Audit
+
+This section covers what is built but not finished, not polished, or silently broken.
+
+---
+
+### Critical: Message Part Types Not Rendered
+
+`ChatComponentBuilder.createPartContent()` handles `"text"`, `"tool"`, and `"reasoning"` explicitly. Every other part type falls to an `else` branch that renders a grey `JBLabel("Unknown part data")`.
+
+**Affected part types** — all confirmed in `Part.kt` with full data models and boolean helpers (`isAgentPart`, etc.):
+
+| Part type | What it carries | What is shown |
+|-----------|----------------|---------------|
+| `agent` | agent name switch | `"Unknown part data"` |
+| `subtask` | prompt, description, agent, model | `"Unknown part data"` |
+| `snapshot` | `snapshot` string (commit hash) | `"Unknown part data"` |
+| `patch` | hash, list of changed files | `"Unknown part data"` |
+| `retry` | attempt number, error, timing | `"Unknown part data"` |
+| `compaction` | `auto` boolean | `"Unknown part data"` |
+
+The data models, boolean helpers, `SessionEntityType` subclasses, and mock renderers for all of these exist — the only thing missing is the `when` branches in `createPartContent()` and corresponding view components.
+
+**`file` part type** is also unhandled (not in the `when` block), so file-attachment parts sent by the server fall to the same `"Unknown part data"` label.
+
+---
+
+### Critical: Per-Message Footer Disabled
+
+`ChatComponentBuilder.buildFooterInfo()` correctly builds token counts (input, output, cache read/write) and copyable text for every assistant message. `ChatContentBlock` has a complete `createFooterPanel()` implementation with token labels and a "Copy" button.
+
+However the footer is explicitly commented out (`ChatContentBlock.kt:300-308`):
+```kotlin
+// Footer block (disabled for now)
+footerBlock = null
+```
+
+Result: token usage is never shown per message, and there is no "Copy" response button anywhere in the UI.
+
+---
+
+### High: Reasoning Part Truncated at 500 Characters
+
+The `"reasoning"` part handler hard-truncates content:
+```kotlin
+// ChatComponentBuilder.kt:176
+JBLabel("<html>${reasoningText.take(500)}${if (reasoningText.length > 500) "..." else ""}</html>")
+```
+
+Long reasoning chains (common with Claude's extended thinking) are silently cut. The text is also rendered as a plain `JBLabel` with no expand/collapse toggle, no copy button, and no monospace treatment.
+
+---
+
+### High: Provider API Key Auth — Explicitly TODO
+
+`ProvidersAction.kt:222-229`:
+```kotlin
+// TODO: Add API endpoint to set API key
+Messages.showInfoMessage(
+    "API key auth is not yet implemented in the plugin.\n\nUse CLI: kilo auth login",
+    "Not Yet Implemented"
+)
+```
+
+Every non-OAuth provider (custom endpoints, self-hosted models, most API-key-only providers) is unreachable from the plugin UI.
+
+---
+
+### Medium: Session Search Not Implemented
+
+The sessions list panel has no search field. The server's `GET /session?search=` parameter is unused. With a long session history, there is no way to find a specific session without scrolling.
+
+---
+
+### Medium: Session Diff Viewer Has Data but No UI
+
+`ChatUiStateManager` tracks `SessionDiff` events, `KiloApiClient.getSessionDiff()` is implemented, and `StoreEvent.SessionDiffUpdated` is emitted — but no panel or component consumes it. The list of files changed by the AI in a session is invisble to the user.
+
+---
+
+### Medium: WSL Binary Discovery — `findViaWhich` Stubbed Out
+
+`KiloCliDiscovery.kt:156-165`:
+```kotlin
+/* TODO: Not implemented due to complexity:
+ - executeOnWsl doesn't load user's shell environment (fnm, nvm, etc.)
+ - Interactive shell (-i) causes "screen size bogus" warnings
+ - ...
+ For now, rely on findInKnownPaths which covers common installation locations
+ */
+return null
+```
+
+On WSL, the plugin only checks a hardcoded list of known paths. Users who install the CLI via a version manager (nvm, fnm, volta) to a non-standard path will hit "binary not found" with no actionable error.
+
+---
+
+### Medium: File Open Fails Silently
+
+`AttachedFilesPanel.kt:177-188` — clicking an attached file that has since been deleted or moved silently does nothing:
+```kotlin
+if (virtualFile == null || !virtualFile.isValid) {
+    return  // Silent failure
+}
+```
+No toast, no banner, no tooltip explaining why the click did nothing.
+
+---
+
+### Medium: File Autocomplete Swallows Errors Silently
+
+`FileAutocomplete.kt:239-244`:
+```kotlin
+} catch (e: Exception) {
+    // Ignore errors during search
+}
+```
+If the server is unreachable or the search API returns an error, the autocomplete dropdown simply stays empty with no user feedback.
+
+---
+
+### Medium: Model/Agent Selectors Have No Loading State
+
+The model and agent selector popups (`ModelAgentSelector.kt`) populate asynchronously but show no loading indicator. During slow API calls the list appears frozen or empty until data arrives, with no spinner or "Loading…" placeholder.
+
+---
+
+### Low: Reasoning Parts Rendered as Plain Label, Not Collapsible
+
+Beyond truncation, reasoning content uses a `JBLabel` with HTML — meaning it does not wrap properly for long lines, cannot be copied, and lacks the collapsible treatment that tool panels get. A `CollapsibleToolPanel`-style component would be more appropriate.
+
+---
+
+### Low: `fnm` Binary Discovery Leaks into Production
+
+`KiloCliDiscovery.kt:134`:
+```kotlin
+// TODO: Remove fnm support once proper binary distribution is available
+private fun findInFnmPaths(binaryName: String): String?
+```
+This is a temporary shim that was supposed to be removed once proper binary packaging exists. It adds maintenance surface and runs `find` commands in the user's home directory on startup.
+
+---
+
+### Low: Hardcoded Collapsed / Expanded Heights
+
+`PromptInputPanel.kt:45-46`:
+```kotlin
+private val collapsedHeight = 120
+private val expandedHeight = 300
+```
+Pixel heights are not scaled for HiDPI/4K displays or for users with enlarged IDE fonts. On HiDPI, the input area appears proportionally smaller than intended.
+
+---
+
+### Low: Custom LayoutManager in Input Panel
+
+`PromptInputPanel.kt:119-132` uses a hand-rolled anonymous `LayoutManager` to position the placeholder label, and `doLayout()` override (lines 240-252) with a hardcoded 14 px offset to position the expand button. This is fragile across look-and-feels and IDE scaling.
+
+---
+
+### Low: No Session Unrevert in UI
+
+`KiloApiClient.unrevertSession()` is implemented server-side and in the API client, but no button or menu item exposes it. Once a user reverts to a past message, they cannot undo the revert from the plugin.
+
+---
+
+### Low: No Manual Compact Action
+
+Auto-compaction is displayed as a `compaction` message part (once the rendering gap above is fixed). But there is no "Compact now" toolbar action for users who want to manually reclaim context before the auto-threshold is hit (`POST /session/{id}/summarize`).
+
+---
+
+### Low: Session Share — Display Only, No Actions
+
+When a session already has a share URL, the `ChatHeaderPanel` displays it read-only. There is no button to create a share link for unshared sessions, and no revoke button for shared ones.
+
+---
+
+## UI Polish Summary
+
+| Issue | Severity | File |
+|-------|----------|------|
+| `agent`/`subtask`/`snapshot`/`patch`/`retry`/`compaction`/`file` parts show "Unknown part data" | **Critical** | `ChatComponentBuilder.kt:181-186` |
+| Per-message footer (token counts + Copy button) disabled | **Critical** | `ChatContentBlock.kt:300-308` |
+| Reasoning content truncated at 500 chars, no expand | **High** | `ChatComponentBuilder.kt:176` |
+| Provider API key auth shows "not implemented" dialog | **High** | `ProvidersAction.kt:222` |
+| Session search not implemented | **Medium** | `SessionListPanel.kt` |
+| Session diff data tracked but never displayed | **Medium** | `ChatUiStateManager.kt` |
+| WSL `findViaWhich` stubbed — version-manager installs not found | **Medium** | `KiloCliDiscovery.kt:157` |
+| Clicking invalid attached file does nothing silently | **Medium** | `AttachedFilesPanel.kt:181` |
+| File autocomplete swallows search errors silently | **Medium** | `FileAutocomplete.kt:241` |
+| Model/agent selector has no loading state | **Medium** | `ModelAgentSelector.kt` |
+| Reasoning rendered as plain JBLabel, not collapsible | **Low** | `ChatComponentBuilder.kt:174-179` |
+| `fnm` temp shim runs `find` on startup | **Low** | `KiloCliDiscovery.kt:134` |
+| Input area heights are hardcoded pixels (not HiDPI-aware) | **Low** | `PromptInputPanel.kt:45-46` |
+| Hand-rolled LayoutManager with magic pixel offsets | **Low** | `PromptInputPanel.kt:119-252` |
+| No session unrevert UI (API method exists) | **Low** | `KiloApiClient.kt` |
+| No manual compact action | **Low** | — |
+| Session share is display-only (no create/revoke actions) | **Low** | `ChatHeaderPanel.kt` |
